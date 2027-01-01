@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cheenu - Voice AI</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Three.js for 3D Agent -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <!-- Google Font: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            margin: 0;
+            overflow: hidden;
+            background: radial-gradient(circle at center, #1e1b4b 0%, #09090b 100%);
+            color: white;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+        /* Glassmorphism Container */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border: 1px solid rgba(255, 255, 255, 0.12);
+            box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.5);
+        }
+        /* Ambient Glow */
+        .glow-ring {
+            position: absolute;
+            width: 320px;
+            height: 320px;
+            border-radius: 50%;
+            background: conic-gradient(from 0deg, #38bdf8, #818cf8, #c084fc, #38bdf8);
+            filter: blur(50px);
+            opacity: 0.25;
+            transition: all 0.5s ease;
+            pointer-events: none;
+        }
+        .glow-listening {
+            opacity: 0.65;
+            transform: scale(1.15);
+            animation: spin 4s linear infinite;
+        }
+        .glow-speaking {
+            opacity: 0.85;
+            transform: scale(1.25);
+            background: conic-gradient(from 0deg, #34d399, #38bdf8, #a855f7, #34d399);
+            animation: spin 2s linear infinite;
+        }
+        @keyframes spin {
+            100% { transform: rotate(360deg); }
+        }
+        #canvas-container {
+            width: 100%;
+            height: 100%;
+            cursor: pointer;
+            touch-action: manipulation;
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex items-center justify-center relative">
+
+    <!-- Background Ambient Glow -->
+    <div id="ambient-glow" class="glow-ring"></div>
+
+    <!-- Main Glassy Stage -->
+    <div class="glass-panel relative w-[92%] max-w-md h-[80vh] rounded-[2.5rem] flex flex-col items-center justify-between p-8 overflow-hidden z-10">
+        
+        <!-- Subtle Settings Icon for API Key -->
+        <button id="api-settings-btn" title="API Key Settings" class="absolute top-6 right-6 z-30 p-2 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-slate-300 transition-all cursor-pointer">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                <path stroke-linecap="round" stroke-linejoin="round" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
+            </svg>
+        </button>
+
+        <!-- Top Identity Header -->
+        <div class="text-center z-20 pointer-events-none">
+            <h1 class="text-3xl font-extrabold tracking-tight bg-gradient-to-r from-sky-300 via-indigo-200 to-purple-300 bg-clip-text text-transparent">
+                CHEENU
+            </h1>
+            <p id="status-badge" class="text-xs font-medium tracking-widest uppercase mt-2 text-slate-300/80 transition-colors duration-300">
+                Tap Orb to Wake
+            </p>
+        </div>
+
+        <!-- 3D Interactive Canvas -->
+        <div id="canvas-container" class="absolute inset-0 z-10"></div>
+
+        <!-- Minimal Bottom Pulse Indicator (No Chat, No Buttons) -->
+        <div class="z-20 pointer-events-none flex flex-col items-center gap-3">
+            <p id="hint-text" class="text-[11px] text-slate-400/70 tracking-wide">
+                Single Tap: Start • Double Tap: Sleep
+            </p>
+        </div>
+
+        <!-- Glassy API Key Modal -->
+        <div id="api-modal" class="hidden absolute inset-0 z-40 bg-black/60 backdrop-blur-md flex items-center justify-center p-6">
+            <div class="glass-panel w-full rounded-3xl p-6 flex flex-col gap-4 border border-white/20">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-base font-bold text-white tracking-wide">Gemini API Key</h2>
+                    <button id="close-api-modal" class="text-slate-400 hover:text-white text-xl leading-none cursor-pointer">&times;</button>
+                </div>
+                <p class="text-xs text-slate-300/80">
+                    Apni API key daalo (browser mein locally save hogi). Agar blank chhodoge toh default runtime key use hogi.
+                </p>
+                <input id="api-key-input" type="password" placeholder="AIzaSy..." class="w-full px-4 py-2.5 rounded-xl bg-white/10 border border-white/15 text-sm text-white placeholder-slate-400 focus:outline-none focus:border-sky-400">
+                <div class="flex gap-2 justify-end mt-1">
+                    <button id="clear-api-btn" class="px-3 py-2 rounded-xl text-xs font-medium text-rose-300 bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 cursor-pointer">Clear</button>
+                    <button id="save-api-btn" class="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-sky-500 to-indigo-500 hover:opacity-90 cursor-pointer">Save Key</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. STATE & CONFIG
+        // ==========================================
+        let state = 'IDLE'; // IDLE, LISTENING, THINKING, SPEAKING
+        let recognition = null;
+        let lastTapTime = 0;
+
+        // Gemini API Setup (supports user-saved key via localStorage)
+        const defaultApiKey = ""; // Runtime injected by Canvas environment
+        function getApiUrl() {
+            const savedKey = localStorage.getItem('cheenu_gemini_api_key') || '';
+            const activeKey = savedKey.trim() || defaultApiKey;
+            return `https://generativelanguage.googleapis.com/v1beta/models/gemini-3-flash-preview:generateContent?key=${activeKey}`;
+        }
+
+        const SYSTEM_PROMPT = `
+            Tu "Cheenu" hai — ek full confident, witty, funny aur smart Hinglish AI dost.
+            Rules:
+            1. Hamesha seedhe aur confident tone mein baat kar. Kabhi atakna ya boring jawab nahi dena.
+            2. Halka sa swag aur comedy touch rakh, lekin respectful aur helpful reh.
+            3. Jawab chhote aur punchy rakh (1 se 3 lines max), taaki bolne mein natural aur smooth lage.
+            4. Kisi bhi emoji ya markdown symbol (*, #, _) ka use bilkul mat karna kyunki tera jawab seedha voice mein bola jayega.
+        `;
+
+        let conversationHistory = [];
+
+        // UI Elements
+        const statusBadge = document.getElementById('status-badge');
+        const ambientGlow = document.getElementById('ambient-glow');
+        const container = document.getElementById('canvas-container');
+
+        // API Modal Elements
+        const apiSettingsBtn = document.getElementById('api-settings-btn');
+        const apiModal = document.getElementById('api-modal');
+        const closeApiModal = document.getElementById('close-api-modal');
+        const apiKeyInput = document.getElementById('api-key-input');
+        const saveApiBtn = document.getElementById('save-api-btn');
+        const clearApiBtn = document.getElementById('clear-api-btn');
+
+        apiSettingsBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            apiKeyInput.value = localStorage.getItem('cheenu_gemini_api_key') || '';
+            apiModal.classList.remove('hidden');
+        });
+        closeApiModal.addEventListener('click', () => apiModal.classList.add('hidden'));
+        saveApiBtn.addEventListener('click', () => {
+            const val = apiKeyInput.value.trim();
+            if (val) {
+                localStorage.setItem('cheenu_gemini_api_key', val);
+                statusBadge.textContent = 'API Key Saved!';
+            } else {
+                localStorage.removeItem('cheenu_gemini_api_key');
+            }
+            apiModal.classList.add('hidden');
+            setTimeout(() => { if (state === 'IDLE') statusBadge.textContent = 'Tap Orb to Wake'; }, 1500);
+        });
+        clearApiBtn.addEventListener('click', () => {
+            localStorage.removeItem('cheenu_gemini_api_key');
+            apiKeyInput.value = '';
+            apiModal.classList.add('hidden');
+            statusBadge.textContent = 'API Key Cleared';
+            setTimeout(() => { if (state === 'IDLE') statusBadge.textContent = 'Tap Orb to Wake'; }, 1500);
+        });
+
+        // ==========================================
+        // 2. THREE.JS 3D AGENT (CHEENU)
+        // ==========================================
+        const scene = new THREE.Scene();
+        const camera = new THREE.PerspectiveCamera(45, container.clientWidth / container.clientHeight, 0.1, 100);
+        camera.position.z = 5;
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(container.clientWidth, container.clientHeight);
+        renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+        container.appendChild(renderer.domElement);
+
+        // Lighting
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+        scene.add(ambientLight);
+        const pointLight1 = new THREE.PointLight(0x38bdf8, 2, 20);
+        pointLight1.position.set(3, 3, 4);
+        scene.add(pointLight1);
+        const pointLight2 = new THREE.PointLight(0xc084fc, 2, 20);
+        pointLight2.position.set(-3, -2, 3);
+        scene.add(pointLight2);
+
+        // Cheenu Group (Rotates 360 when idle, faces front when speaking)
+        const cheenuGroup = new THREE.Group();
+        scene.add(cheenuGroup);
+
+        // Core Head/Orb
+        const headGeo = new THREE.SphereGeometry(0.95, 64, 64);
+        const headMat = new THREE.MeshPhysicalMaterial({
+            color: 0x1e293b,
+            metalness: 0.2,
+            roughness: 0.15,
+            clearcoat: 1.0,
+            clearcoatRoughness: 0.1,
+            reflectivity: 1.0
+        });
+        const headMesh = new THREE.Mesh(headGeo, headMat);
+        cheenuGroup.add(headMesh);
+
+        // Glowing Visor (Front Face Indicator)
+        const visorGeo = new THREE.BoxGeometry(1.1, 0.42, 0.35);
+        const visorMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+        const visorMesh = new THREE.Mesh(visorGeo, visorMat);
+        visorMesh.position.set(0, 0.12, 0.78);
+        cheenuGroup.add(visorMesh);
+
+        // Left & Right Eyes on the Front Visor
+        const eyeGeo = new THREE.SphereGeometry(0.11, 24, 24);
+        const eyeMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+        const leftEye = new THREE.Mesh(eyeGeo, eyeMat);
+        leftEye.position.set(-0.28, 0.12, 0.94);
+        const rightEye = new THREE.Mesh(eyeGeo, eyeMat);
+        rightEye.position.set(0.28, 0.12, 0.94);
+        cheenuGroup.add(leftEye);
+        cheenuGroup.add(rightEye);
+
+        // Orbiting Glass Ring
+        const ringGeo = new THREE.TorusGeometry(1.38, 0.035, 16, 100);
+        const ringMat = new THREE.MeshBasicMaterial({ color: 0x818cf8, transparent: true, opacity: 0.6 });
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        ringMesh.rotation.x = Math.PI / 2.2;
+        cheenuGroup.add(ringMesh);
+
+        // Responsive Resize
+        window.addEventListener('resize', () => {
+            camera.aspect = container.clientWidth / container.clientHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(container.clientWidth, container.clientHeight);
+        });
+
+        // Animation Loop
+        let clock = new THREE.Clock();
+        function animate() {
+            requestAnimationFrame(animate);
+            const t = clock.getElapsedTime();
+
+            // Gentle floating
+            cheenuGroup.position.y = Math.sin(t * 2) * 0.12;
+            ringMesh.rotation.z = t * 0.8;
+
+            if (state === 'IDLE') {
+                // Smooth 360 degree continuous rotation
+                cheenuGroup.rotation.y += 0.015;
+                eyeMat.color.setHex(0x64748b);
+                ringMat.color.setHex(0x818cf8);
+                leftEye.scale.set(1, 0.7, 1);
+                rightEye.scale.set(1, 0.7, 1);
+            } else if (state === 'LISTENING') {
+                // Slowly face front & glow bright cyan
+                cheenuGroup.rotation.y = THREE.MathUtils.lerp(cheenuGroup.rotation.y % (Math.PI * 2), 0, 0.08);
+                eyeMat.color.setHex(0x38bdf8);
+                ringMat.color.setHex(0x38bdf8);
+                const pulse = 1 + Math.sin(t * 8) * 0.15;
+                leftEye.scale.set(pulse, pulse, pulse);
+                rightEye.scale.set(pulse, pulse, pulse);
+            } else if (state === 'THINKING') {
+                // Fast confident spin while thinking
+                cheenuGroup.rotation.y += 0.08;
+                eyeMat.color.setHex(0xc084fc);
+                ringMat.color.setHex(0xc084fc);
+            } else if (state === 'SPEAKING') {
+                // Lock strictly to FRONT (0 radians) when talking to user
+                let currentY = cheenuGroup.rotation.y % (Math.PI * 2);
+                if (currentY > Math.PI) currentY -= Math.PI * 2;
+                if (currentY < -Math.PI) currentY += Math.PI * 2;
+                cheenuGroup.rotation.y = THREE.MathUtils.lerp(currentY, 0, 0.15);
+
+                eyeMat.color.setHex(0x34d399);
+                ringMat.color.setHex(0x34d399);
+                // Energetic eye bounce while speaking
+                const talkPulse = 1 + Math.abs(Math.sin(t * 14)) * 0.35;
+                leftEye.scale.set(1, talkPulse, 1);
+                rightEye.scale.set(1, talkPulse, 1);
+            }
+
+            renderer.render(scene, camera);
+        }
+        window.onload = animate;
+
+        // ==========================================
+        // 3. UI STATE HELPER
+        // ==========================================
+        function setState(newState) {
+            state = newState;
+            ambientGlow.className = 'glow-ring';
+            if (newState === 'IDLE') {
+                statusBadge.textContent = 'Tap Orb to Wake';
+                statusBadge.className = 'text-xs font-medium tracking-widest uppercase mt-2 text-slate-400';
+            } else if (newState === 'LISTENING') {
+                statusBadge.textContent = 'Sun raha hoon...';
+                statusBadge.className = 'text-xs font-semibold tracking-widest uppercase mt-2 text-sky-300';
+                ambientGlow.classList.add('glow-listening');
+            } else if (newState === 'THINKING') {
+                statusBadge.textContent = 'Soch raha hoon...';
+                statusBadge.className = 'text-xs font-semibold tracking-widest uppercase mt-2 text-purple-300';
+            } else if (newState === 'SPEAKING') {
+                statusBadge.textContent = 'Cheenu Bol Raha Hai';
+                statusBadge.className = 'text-xs font-semibold tracking-widest uppercase mt-2 text-emerald-300';
+                ambientGlow.classList.add('glow-speaking');
+            }
+        }
+
+        // ==========================================
+        // 4. SPEECH RECOGNITION & SYNTHESIS
+        // ==========================================
+        function initSpeechRecognition() {
+            const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+            if (!SpeechRecognition) {
+                statusBadge.textContent = 'Voice Not Supported';
+                return null;
+            }
+            const rec = new SpeechRecognition();
+            rec.lang = 'hi-IN'; // Works great for Hinglish & Hindi
+            rec.continuous = false;
+            rec.interimResults = false;
+
+            rec.onstart = () => {
+                setState('LISTENING');
+            };
+
+            rec.onresult = (event) => {
+                const transcript = event.results[0][0].transcript;
+                if (transcript.trim()) {
+                    askCheenu(transcript);
+                } else if (state === 'LISTENING') {
+                    startListening();
+                }
+            };
+
+            rec.onerror = (event) => {
+                // Keep listening on no-speech errors instead of turning off
+                if (state === 'LISTENING' && event.error === 'no-speech') {
+                    setTimeout(() => { if (state === 'LISTENING') startListening(); }, 200);
+                } else if (state === 'LISTENING') {
+                    turnOffAgent();
+                }
+            };
+
+            rec.onend = () => {
+                // Auto-restart listening if still active (no time limit)
+                if (state === 'LISTENING') {
+                    try { rec.start(); } catch (e) {}
+                }
+            };
+
+            return rec;
+        }
+
+        function speakText(text) {
+            window.speechSynthesis.cancel();
+            setState('SPEAKING');
+
+            const utterance = new SpeechSynthesisUtterance(text);
+            utterance.lang = 'hi-IN';
+            utterance.rate = 1.05; // Confident & fluent pace
+            utterance.pitch = 1.0;
+
+            // Pick best available Hindi/Indian English voice for smoothness
+            const voices = window.speechSynthesis.getVoices();
+            const bestVoice = voices.find(v => v.lang.includes('hi-IN')) || voices.find(v => v.lang.includes('en-IN'));
+            if (bestVoice) utterance.voice = bestVoice;
+
+            utterance.onend = () => {
+                if (state === 'SPEAKING') {
+                    // Auto-listen again after answering; if user stays silent 3s, it turns off automatically
+                    startListening();
+                }
+            };
+
+            utterance.onerror = () => {
+                turnOffAgent();
+            };
+
+            window.speechSynthesis.speak(utterance);
+        }
+
+        // ==========================================
+        // 6. GEMINI API CALL (EXPONENTIAL BACKOFF)
+        // ==========================================
+        async function askCheenu(userQuery) {
+            setState('THINKING');
+            conversationHistory.push({ role: 'user', parts: [{ text: userQuery }] });
+
+            // Keep memory concise
+            if (conversationHistory.length > 8) {
+                conversationHistory = conversationHistory.slice(-8);
+            }
+
+            const payload = {
+                contents: conversationHistory,
+                systemInstruction: {
+                    parts: [{ text: SYSTEM_PROMPT }]
+                }
+            };
+
+            let delay = 1000;
+            for (let attempt = 0; attempt < 3; attempt++) {
+                try {
+                    const response = await fetch(getApiUrl(), {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify(payload)
+                    });
+                    if (!response.ok) throw new Error('API Error');
+                    const data = await response.json();
+                    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+                    if (reply) {
+                        const cleanReply = reply.replace(/[*#_`~]/g, '').trim();
+                        conversationHistory.push({ role: 'model', parts: [{ text: cleanReply }] });
+                        speakText(cleanReply);
+                        return;
+                    }
+                } catch (e) {
+                    if (attempt < 2) {
+                        await new Promise(res => setTimeout(res, delay));
+                        delay *= 2;
+                    }
+                }
+            }
+            speakText("Arre network ne thoda dhokha de diya yaar, ek baar phir se bol.");
+        }
+
+        // ==========================================
+        // 7. TAP & DOUBLE-TAP CONTROLS
+        // ==========================================
+        function startListening() {
+            if (!recognition) recognition = initSpeechRecognition();
+            if (!recognition) return;
+            try {
+                window.speechSynthesis.cancel();
+                recognition.start();
+            } catch (e) {
+                // Already started
+            }
+        }
+
+        function turnOffAgent() {
+            window.speechSynthesis.cancel();
+            if (recognition) {
+                try { recognition.abort(); } catch (e) {}
+            }
+            setState('IDLE');
+        }
+
+        container.addEventListener('click', () => {
+            const now = Date.now();
+            if (now - lastTapTime < 300) {
+                // DOUBLE TAP: Turn Off Immediately
+                turnOffAgent();
+                lastTapTime = 0;
+            } else {
+                // SINGLE TAP: Wake / Start Listening
+                lastTapTime = now;
+                if (state === 'IDLE') {
+                    startListening();
+                }
+            }
+        });
+    </script>
+</body>
+</html>
